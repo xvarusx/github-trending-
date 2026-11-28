@@ -58,9 +58,12 @@ https://github.com/owner/repo
    create or select a *Telegram API* credential and paste your bot token.
    The export only references a credential by ID — it does not contain the
    secret itself.
-3. **Set the chat ID.** Replace the `chatId` value in **Send Weekly Digest**
-   (`[REDACTED]` in the exported file) with your own numeric chat ID or
-   `@username`.
+3. **Set the chat ID.** The workflow reads it from an n8n variable rather
+   than storing a personal ID in the repo. In n8n, go to **Settings →
+   Variables**, create `TELEGRAM_CHAT_ID`, and set it to your numeric chat
+   ID (or `@username`). Alternatively, replace the whole expression in the
+   **Chat ID** field of **Send Weekly Digest** with your chat ID directly.
+   You can find your ID via [@get_id_bot](https://t.me/get_id_bot).
 4. **(Optional) Change the schedule.** Open **Weekly Schedule (Mon 08:00)**
    to adjust the trigger day, hour, or timezone.
 5. **Test the workflow** by clicking **Execute Workflow** once before
@@ -76,7 +79,7 @@ https://github.com/owner/repo
 | Search Trending GitHub Repos | Query | Repositories created in the last 7 days |
 | Search Trending GitHub Repos | Sort | Stars, descending |
 | Search Trending GitHub Repos | Results | 10 |
-| Send Weekly Digest | `chatId` | `[REDACTED]` (replace with your own) |
+| Send Weekly Digest | `chatId` | `{{ $vars.TELEGRAM_CHAT_ID }}` |
 
 ## Notes and limitations
 
@@ -88,6 +91,10 @@ https://github.com/owner/repo
   GitHub's official Trending page.
 - Descriptions are truncated to 160 characters to keep the Telegram message
   compact.
+- No personal chat ID is stored in this repository. The Telegram node reads
+  it from the `TELEGRAM_CHAT_ID` n8n variable. For self-hosted instances you
+  can also expose it as an OS environment variable and use `$env.TELEGRAM_CHAT_ID`
+  instead of `$vars.TELEGRAM_CHAT_ID`.
 - Never commit bot tokens or other credentials. Keep them in n8n credentials
   or in untracked `.env` files (see `.gitignore`).
 
