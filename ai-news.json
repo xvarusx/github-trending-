@@ -1,0 +1,156 @@
+{
+  "name": "ai-news",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "12ea00d0-9618-4e7a-a95c-32d1980c1056",
+      "name": "Weekly Schedule (Mon 08:00)"
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/search/repositories",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "=created:>={{ $now.minus(7, \"days\").toFormat(\"yyyy-MM-dd\") }}"
+            },
+            {
+              "name": "sort",
+              "value": "stars"
+            },
+            {
+              "name": "order",
+              "value": "desc"
+            },
+            {
+              "name": "per_page",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "eb74a9a5-29f8-4684-9081-b40f50939cda",
+      "name": "Search Trending GitHub Repos"
+    },
+    {
+      "parameters": {
+        "jsCode": "const nl = String.fromCharCode(10);const payload = $input.first().json;const repos = (payload && payload.items) ? payload.items : [];const lines = [];for (let i = 0; i < repos.length && i < 10; i++) {  const r = repos[i];  const title = r.full_name || r.name || \"Unknown\";  const desc = String(r.description || \"No description provided\").slice(0, 160);  const url = r.html_url || \"\";  const stars = r.stargazers_count != null ? \" ⭐\" + r.stargazers_count : \"\";  lines.push((i + 1) + \". \" + title + stars + nl + desc + nl + url);}const text = \"🚀 Top 10 Trending GitHub Projects\" + nl + nl + lines.join(nl + nl);return [{ json: { message: text } }];"
+      },
+      "id": "dfcba39d-7438-4650-a6b5-fa64d7f04289",
+      "name": "Format Telegram Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "[REDACTED]",
+        "text": "={{ $json.message }}",
+        "additionalFields": {}
+      },
+      "id": "cfd35e8a-d9b4-4767-bb82-60415c1b3cd3",
+      "name": "Send Weekly Digest",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ],
+      "webhookId": "c810706d-9cdb-4d40-bf99-99574e20ae49",
+      "credentials": {
+        "telegramApi": {
+          "id": "6XitFS1FVn8vP11V",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Set chatId to your numeric Telegram chat ID or @username before activating. Get it from @get_id_bot."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Weekly Schedule (Mon 08:00)": {
+      "main": [
+        [
+          {
+            "node": "Search Trending GitHub Repos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Trending GitHub Repos": {
+      "main": [
+        [
+          {
+            "node": "Format Telegram Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Telegram Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "51b16deb-53d6-4ce0-84fd-655bd15ea6f5",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "48b95d7ce0010e41a06497c4def0d1ccd4fb0da5d24b7ab1ad0a2a4c00409ad4"
+  },
+  "nodeGroups": [],
+  "id": "UwrCcE7Cchls0FfQ",
+  "tags": []
+}
