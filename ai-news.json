@@ -67,7 +67,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const nl = String.fromCharCode(10);const payload = $input.first().json;const repos = (payload && payload.items) ? payload.items : [];const lines = [];for (let i = 0; i < repos.length && i < 10; i++) {  const r = repos[i];  const title = r.full_name || r.name || \"Unknown\";  const desc = String(r.description || \"No description provided\").slice(0, 160);  const url = r.html_url || \"\";  const stars = r.stargazers_count != null ? \" ⭐\" + r.stargazers_count : \"\";  lines.push((i + 1) + \". \" + title + stars + nl + desc + nl + url);}const text = \"🚀 Top 10 Trending GitHub Projects\" + nl + nl + lines.join(nl + nl);return [{ json: { message: text } }];"
+        "jsCode": "const nl = String.fromCharCode(10);const payload = $input.first().json;if (payload && payload.notice != null) { return [{ json: { message: payload.notice } }]; }const repos = (payload && payload.items) ? payload.items : [];const lines = [];for (let i = 0; i < repos.length && i < 10; i++) {  const r = repos[i];  const title = r.full_name || r.name || \"Unknown\";  const desc = String(r.description || \"No description provided\").slice(0, 160);  const url = r.html_url || \"\";  const stars = r.stargazers_count != null ? \" ⭐\" + r.stargazers_count : \"\";  lines.push((i + 1) + \". \" + title + stars + nl + desc + nl + url);}const text = (payload.title || \"🚀 Top 10 Trending GitHub Projects\") + nl + nl + lines.join(nl + nl);return [{ json: { message: text } }];"
       },
       "id": "dfcba39d-7438-4650-a6b5-fa64d7f04289",
       "name": "Format Telegram Digest",
@@ -143,6 +143,19 @@
       ],
       "id": "6a3ca355-fd6e-4db1-b133-db10af9b33f1",
       "name": "Restricted GitHub Search Agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fixed refusal emitted when no GitHub search results are available.\nconst NOTICE = \"I can only search GitHub repositories. Try: find the top ai skills repos\";\n\n// Read the original Telegram message text defensively from the trigger node.\nlet messageText = \"\";\ntry {\n  const trigger = $('Telegram Search Trigger').first();\n  const triggerJson = (trigger && trigger.json && typeof trigger.json === \"object\") ? trigger.json : {};\n  const message = (triggerJson.message && typeof triggerJson.message === \"object\") ? triggerJson.message : {};\n  if (typeof message.text === \"string\") {\n    messageText = message.text;\n  } else if (typeof triggerJson.text === \"string\") {\n    messageText = triggerJson.text;\n  } else if (typeof triggerJson.message === \"string\") {\n    messageText = triggerJson.message;\n  }\n} catch (e) {\n  messageText = \"\";\n}\n\n// Read intermediateSteps defensively; it must be an array to inspect.\nlet steps = [];\ntry {\n  const inputJson = $input.first().json;\n  const rawSteps = inputJson ? inputJson.intermediateSteps : null;\n  if (Array.isArray(rawSteps)) {\n    steps = rawSteps;\n  }\n} catch (e) {\n  steps = [];\n}\n\n// An observation may be an object or a JSON string.\nfunction parseObservation(observation) {\n  if (observation == null) { return null; }\n  if (typeof observation === \"string\") {\n    const trimmed = observation.trim();\n    if (!trimmed) { return null; }\n    try { return JSON.parse(trimmed); } catch (e) { return null; }\n  }\n  if (typeof observation === \"object\") { return observation; }\n  return null;\n}\n\n// Return the first observation containing an items array.\nfor (let i = 0; i < steps.length; i++) {\n  const step = steps[i] || {};\n  const observation = parseObservation(step.observation);\n  if (observation && typeof observation === \"object\" && Array.isArray(observation.items)) {\n    const title = \"🚀 Top 10 repos for \\\"\" + messageText.slice(0, 80) + \"\\\"\";\n    return [{ json: { items: observation.items, title: title } }];\n  }\n}\n\nreturn [{ json: { notice: NOTICE } }];\n"
+      },
+      "id": "c6a4b2f7-2995-4f8d-9e02-c65b88413734",
+      "name": "Extract Search Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        240
+      ]
     },
     {
       "parameters": {
@@ -239,6 +252,39 @@
         [
           {
             "node": "Send Weekly Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Search Trigger": {
+      "main": [
+        [
+          {
+            "node": "Restricted GitHub Search Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restricted GitHub Search Agent": {
+      "main": [
+        [
+          {
+            "node": "Extract Search Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Search Results": {
+      "main": [
+        [
+          {
+            "node": "Format Telegram Digest",
             "type": "main",
             "index": 0
           }
