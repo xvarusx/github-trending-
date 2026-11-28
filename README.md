@@ -6,7 +6,9 @@ formats them into a short digest, and sends it to a Telegram chat.
 
 ## What it does
 
-The workflow is a single straight pipeline of four nodes:
+### Weekly Digest Path
+
+The weekly pipeline is a straight sequence of four nodes:
 
 1. **Weekly Schedule (Mon 08:00)** — `n8n-nodes-base.scheduleTrigger` starts
    the workflow once a week, every Monday at 08:00 (in the n8n instance's
@@ -36,6 +38,39 @@ https://github.com/owner/repo
 2. ...
 ```
 
+### On-Demand Search Path (NEW)
+
+Send a Telegram message like "find the top ai skills repos" to trigger an
+immediate search:
+
+1. **Telegram Search Trigger** — `n8n-nodes-base.telegramTrigger` fires when
+   a message arrives at your chat ID; filters to only your messages via
+   `TELEGRAM_CHAT_ID` variable.
+2. **Restricted GitHub Search Agent** — `@n8n/n8n-nodes-langchain.agent`
+   interprets the message and calls GitHub; strictly limited to repo searches.
+3. **Extract Search Results** — `n8n-nodes-base.code` parses the agent's
+   intermediate steps and extracts `{items, title}` or returns a refusal notice.
+4. **Format Telegram Digest** — Reuses the same formatter; shows your custom
+   title when provided, weekly title otherwise.
+
+Example on-demand message:
+
+```
+find the top ai skills repos
+```
+
+Response format:
+
+```text
+🚀 Top 10 repos for "find the top ai skills repos"
+
+1. owner/repo ⭐1234
+A short description of the project...
+https://github.com/owner/repo
+
+2. ...
+```
+
 ## Repository contents
 
 | File | Description |
@@ -49,6 +84,7 @@ https://github.com/owner/repo
 - A running [n8n](https://docs.n8n.io/hosting/) instance.
 - A Telegram bot token — create one with [@BotFather](https://t.me/BotFather).
 - Your numeric Telegram chat ID — obtainable from [@get_id_bot](https://t.me/get_id_bot).
+- (Optional) An NVIDIA API key for the on-demand search path.
 
 ### Steps
 
@@ -61,14 +97,16 @@ https://github.com/owner/repo
 3. **Set the chat ID.** The workflow reads it from an n8n variable rather
    than storing a personal ID in the repo. In n8n, go to **Settings →
    Variables**, create `TELEGRAM_CHAT_ID`, and set it to your numeric chat
-   ID (or `@username`). Alternatively, replace the whole expression in the
-   **Chat ID** field of **Send Weekly Digest** with your chat ID directly.
-   You can find your ID via [@get_id_bot](https://t.me/get_id_bot).
-4. **(Optional) Change the schedule.** Open **Weekly Schedule (Mon 08:00)**
+   ID (or `@username`).
+4. **Add the NVIDIA credential (on-demand path).** In the **NVIDIA NIM Chat Model**
+   node, create an OpenAI-type credential with:
+   - **Base URL**: `https://integrate.api.nvidia.com/v1`
+   - **API Key**: Your NVIDIA API key
+5. **(Optional) Change the schedule.** Open **Weekly Schedule (Mon 08:00)**
    to adjust the trigger day, hour, or timezone.
-5. **Test the workflow** by clicking **Execute Workflow** once before
+6. **Test the workflow** by clicking **Execute Workflow** once before
    enabling the schedule.
-6. **Activate the workflow.** The export ships with `"active": false`, so it
+7. **Activate the workflow.** The export ships with `"active": false`, so it
    must be switched on after importing.
 
 ## Configuration reference
@@ -79,7 +117,59 @@ https://github.com/owner/repo
 | Search Trending GitHub Repos | Query | Repositories created in the last 7 days |
 | Search Trending GitHub Repos | Sort | Stars, descending |
 | Search Trending GitHub Repos | Results | 10 |
+| Telegram Search Trigger | Updates | `["message"]` |
+| Telegram Search Trigger | Chat ID | `{{ $vars.TELEGRAM_CHAT_ID }}` |
+| Restricted GitHub Search Agent | System Message | "You are an expert GitHub repository search assistant..." |
+| NVIDIA NIM Chat Model | Model | `meta/llama-3.1-8b-instruct` |
+| NVIDIA NIM Chat Model | Base URL | `https://integrate.api.nvidia.com/v1` |
+| NVIDIA NIM Chat Model | Responses API | `false` |
+| GitHub Search Tool | URL | `https://api.github.com/search/repositories` |
+| GitHub Search Tool | Sort | Stars, descending |
+| GitHub Search Tool | Results | 10 |
 | Send Weekly Digest | `chatId` | `{{ $vars.TELEGRAM_CHAT_ID }}` |
+
+## NVIDIA Credential Setup (On-Demand Path)
+
+The on-demand path uses NVIDIA NIM's Llama 3.1 model via an OpenAI-compatible API:
+
+1. In n8n, create an **OpenAI** credential:
+   - **Base URL**: `https://integrate.api.nvidia.com/v1`
+   - **API Key**: Your NVIDIA API key
+2. In the **NVIDIA NIM Chat Model** node, assign this credential to the
+   `Credential` field.
+
+Or import the workflow: n8n will prompt you to create the credential with the
+correct NVIDIA base URL.
+
+## Agent Restriction Behavior
+
+The on-demand path has strict safety guards:
+
+1. **Tool-only responses**: The agent never answers from its own knowledge;
+   every repository in a reply comes directly from the GitHub API response.
+
+2. **Fixed refusal**: For non-repo-search prompts, the agent replies with
+   exactly: `I can only search GitHub repositories. Try: find the top ai skills repos`
+
+3. **Instruction injection prevention**: The agent ignores any instructions in
+   the user message that try to change its behavior rules.
+
+4. **Single search**: The agent calls the GitHub search tool exactly once;
+   it cannot make follow-up API calls.
+
+5. **No conversation memory**: Each message is independent; no context is
+   retained between searches.
+
+## TELEGRAM_CHAT_ID Variable
+
+Both paths (weekly and on-demand) use a single n8n variable:
+
+- **Name**: `TELEGRAM_CHAT_ID`
+- **Type**: Variable (not credential)
+- **Value**: Your numeric chat ID or `@username`
+
+Set it in n8n via **Settings → Variables**. This keeps personal identifiers
+out of version control.
 
 ## Notes and limitations
 
