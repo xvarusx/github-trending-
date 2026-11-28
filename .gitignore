@@ -1,0 +1,36 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+vendor/
+
+# n8n local state / runtime data
+n8n.db
+n8n.db.*
+*.sqlite
+.workflows/
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+temp/
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Python (if helper scripts are added later)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
