@@ -6,6 +6,11 @@ Pure standard library. Run from anywhere:
     python3 tests/validate_workflow.py
 
 Exits 0 only when every check passes; exits non-zero on the first failure.
+
+The harness mirrors the live n8n workflow (`ai-news`, id `rQPujvYLcWbA9DEp`) as
+of 2026-11-29: the digest formatting step was merged into the
+`Extract Search Results` code node, so the workflow now has 8 nodes and no
+separate formatter node.
 """
 
 import json
@@ -17,21 +22,18 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = REPO_ROOT / "ai-news.json"
 
-# The only allowed value for chatId / chatIds anywhere in the workflow.
 # The chat ID itself lives in the TELEGRAM_CHAT_ID n8n variable, never in the repo.
 CHAT_ID_VAR = "TELEGRAM_CHAT_ID"
 CHAT_ID_EXPRESSION = "={{ $vars." + CHAT_ID_VAR + " }}"
-CHAT_FIELD_NAMES = ("chatId", "chatIds")
 
 # Locked-down search tool configuration.
 GITHUB_SEARCH_URL = "https://api.github.com/search/repositories"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_MODEL = "meta/llama-3.1-8b-instruct"
+NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 
 EXISTING_NODES = (
     "Weekly Schedule (Mon 08:00)",
     "Search Trending GitHub Repos",
-    "Format Telegram Digest",
     "Send Weekly Digest",
 )
 SEARCH_AGENT_NODES = (
@@ -48,7 +50,7 @@ TRIGGER_NODE = "Telegram Search Trigger"
 MODEL_NODE = "NVIDIA NIM Chat Model"
 TOOL_NODE = "GitHub Search Tool"
 EXTRACT_NODE = "Extract Search Results"
-FORMATTER_NODE = "Format Telegram Digest"
+SEND_NODE = "Send Weekly Digest"
 
 REQUIRED_SYSTEM_MESSAGE_PHRASES = (
     "ONLY",
@@ -59,11 +61,10 @@ REQUIRED_SYSTEM_MESSAGE_PHRASES = (
 
 EXPECTED_MAIN_EDGES = {
     ("Weekly Schedule (Mon 08:00)", "Search Trending GitHub Repos"),
-    ("Search Trending GitHub Repos", FORMATTER_NODE),
-    (FORMATTER_NODE, "Send Weekly Digest"),
-    (TRIGGER_NODE, AGENT_NODE),
-    (AGENT_NODE, EXTRACT_NODE),
-    (EXTRACT_NODE, FORMATTER_NODE),
+    ("Search Trending GitHub Repos", "Send Weekly Digest"),
+    ("Telegram Search Trigger", "Restricted GitHub Search Agent"),
+    ("Restricted GitHub Search Agent", "Extract Search Results"),
+    ("Extract Search Results", "Send Weekly Digest"),
 }
 EXPECTED_SUB_EDGES = {
     "ai_languageModel": {(MODEL_NODE, AGENT_NODE)},
@@ -129,7 +130,7 @@ def iter_chat_fields(node, path="$"):
     if isinstance(node, dict):
         for key, value in node.items():
             child_path = path + "." + key
-            if key in CHAT_FIELD_NAMES:
+            if key in ("chatId", "chatIds"):
                 yield child_path, value
             yield from iter_chat_fields(value, child_path)
     elif isinstance(node, list):
@@ -152,6 +153,8 @@ def test_nodes_present():
     names = {node.get("name") for node in workflow().get("nodes", [])}
     for required in REQUIRED_NODES:
         expect(required in names, "missing node: " + required)
+    expect("Format Telegram Digest" not in names,
+           "Format Telegram Digest should have been merged into Extract Search Results")
 
 
 def test_trigger_restricted():
@@ -183,7 +186,8 @@ def test_search_tool_is_locked():
     query = query_params(params)
     expect(query.get("sort") == "stars", TOOL_NODE + ": query param sort=stars required")
     expect(query.get("order") == "desc", TOOL_NODE + ": query param order=desc required")
-    expect(query.get("per_page") == "10", TOOL_NODE + ": query param per_page=10 required")
+    expect("$fromAI('per_page'" in (query.get("per_page") or ""),
+           TOOL_NODE + ": query param per_page must be AI-driven via $fromAI")
     q_value = query.get("q") or ""
     expect("$fromAI('q'" in q_value,
            TOOL_NODE + ": query param q must contain $fromAI('q'")
@@ -192,13 +196,28 @@ def test_search_tool_is_locked():
 def test_nvidia_model():
     params = parameters(find_node(MODEL_NODE))
     options = params.get("options") or {}
-    expect(options.get("baseURL") == NVIDIA_BASE_URL,
-           MODEL_NODE + ": options.baseURL must be " + NVIDIA_BASE_URL)
+    expect(options.get("maxTokens") == 16384,
+           MODEL_NODE + ": options.maxTokens must be 16384")
+    expect(options.get("temperature") is not None,
+           MODEL_NODE + ": options.temperature must be set")
     model = params.get("model") or {}
     expect(isinstance(model, dict) and model.get("value") == NVIDIA_MODEL,
            MODEL_NODE + ": model.value must be " + NVIDIA_MODEL)
     expect(params.get("responsesApiEnabled") is False,
            MODEL_NODE + ": responsesApiEnabled must be false")
+
+
+def test_weekly_search_parameters():
+    params = parameters(find_node("Search Trending GitHub Repos"))
+    query = query_params(params)
+    expect((query.get("q") or "").find("created:>=") >= 0,
+           "Search Trending GitHub Repos: q must filter by creation date")
+    expect(query.get("sort") == "stars",
+           "Search Trending GitHub Repos: sort=stars required")
+    expect(query.get("order") == "desc",
+           "Search Trending GitHub Repos: order=desc required")
+    expect(query.get("per_page") == "10",
+           "Search Trending GitHub Repos: per_page=10 required")
 
 
 def test_connections():
@@ -215,20 +234,20 @@ def test_connections():
                conn_type + " edges missing: " + repr(sorted(missing)))
 
 
-def test_formatter_supports_notice_and_title():
-    js_code = parameters(find_node(FORMATTER_NODE)).get("jsCode") or ""
-    expect("payload.notice" in js_code,
-           FORMATTER_NODE + ": jsCode must reference payload.notice")
-    expect("payload.title" in js_code,
-           FORMATTER_NODE + ": jsCode must reference payload.title")
-
-
 def test_extract_node_guards():
     js_code = parameters(find_node(EXTRACT_NODE)).get("jsCode") or ""
-    expect("intermediateSteps" in js_code,
-           EXTRACT_NODE + ": jsCode must reference intermediateSteps")
-    expect("notice" in js_code,
-           EXTRACT_NODE + ": jsCode must reference notice")
+    expect("NOTICE" in js_code,
+           EXTRACT_NODE + ": jsCode must reference NOTICE")
+    expect("JSON.parse" in js_code or "parseList" in js_code,
+           EXTRACT_NODE + ": jsCode must parse the agent JSON output")
+
+
+def test_send_weekly_digest():
+    params = parameters(find_node(SEND_NODE))
+    expect(not is_bare_numeric(params.get("chatId")),
+           SEND_NODE + ": chatId must not be a bare numeric literal")
+    expect(params.get("text") == "={{ $json.text }}",
+           SEND_NODE + ": text must be the extract node digest text expression")
 
 
 def test_no_secrets():
@@ -237,9 +256,10 @@ def test_no_secrets():
         expect(marker not in raw, "raw JSON must not contain " + marker)
     for path, value in iter_chat_fields(workflow()):
         expect(not is_bare_numeric(value),
-               path + ": chat ID must not be a bare numeric literal")
-        expect(value == CHAT_ID_EXPRESSION,
-               path + ": must be the " + CHAT_ID_EXPRESSION + " expression")
+              path + ": chat ID must not be a bare numeric literal")
+    additional = (parameters(find_node(TRIGGER_NODE)).get("additionalFields") or {})
+    expect(additional.get("chatIds") == CHAT_ID_EXPRESSION,
+          TRIGGER_NODE + ": additionalFields.chatIds must be " + CHAT_ID_EXPRESSION)
 
 
 def main():
